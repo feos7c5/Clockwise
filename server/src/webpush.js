@@ -58,18 +58,41 @@ export async function vapid(endpoint, env) {
 }
 
 // `ttl`: seconds the push service may hold the message for a device that is asleep or offline; after that it
-// is dropped instead of arriving late.
+// is dropped instead of arriving late. Returns the push service's status and, on refusal, its reason
+// (Apple and Mozilla send JSON with `reason`, Google plain text). Status 0: the service was not reachable.
 export async function sendPush(sub, message, env, ttl) {
-  const res = await fetch(sub.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: await vapid(sub.endpoint, env),
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream',
-      TTL: String(Math.max(0, Math.floor(ttl))),
-      Urgency: 'high',
-    },
-    body: await encrypt(JSON.stringify(message), sub.p256dh, sub.auth),
-  });
-  return res.status;
+  let res;
+  try {
+    res = await fetch(sub.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: await vapid(sub.endpoint, env),
+        'Content-Encoding': 'aes128gcm',
+        'Content-Type': 'application/octet-stream',
+        TTL: String(Math.max(0, Math.floor(ttl))),
+        Urgency: 'high',
+      },
+      body: await encrypt(JSON.stringify(message), sub.p256dh, sub.auth),
+    });
+  } catch {
+    return { status: 0, reason: 'unreachable' };
+  }
+  if (res.ok) return { status: res.status, reason: null };
+  const text = (await res.text().catch(() => '')).trim();
+  let reason = text;
+  try { reason = JSON.parse(text).reason || text; } catch { /* plain text */ }
+  return { status: res.status, reason: reason.slice(0, 120) || null };
+}
+
+// What a push service's answer means for the subscription and the message.
+//   sent  – accepted
+//   gone  – the subscription no longer exists (expired, unsubscribed, app removed)
+//   retry – temporary (unreachable, rate limited, server error): try again while the notice is still current
+//   fail  – this message was refused for good
+const GONE_REASONS = ['BadWebPushToken', 'Unregistered', 'ExpiredToken', 'DeviceTokenNotForTopic'];
+export function outcome({ status, reason }) {
+  if (status >= 200 && status < 300) return 'sent';
+  if (status === 404 || status === 410 || GONE_REASONS.includes(reason)) return 'gone';
+  if (status === 0 || status === 429 || status >= 500) return 'retry';
+  return 'fail';
 }

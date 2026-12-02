@@ -1,11 +1,11 @@
 import { STATES } from '../../core/holidays.js';
 import { store, save } from '../../core/store.js';
-import { t } from '../../i18n/index.js';
+import { t, weekdayShort } from '../../i18n/index.js';
 import { $, $$, esc, cardHead, settingRow } from '../../ui/dom.js';
 import { applyTheme } from '../../ui/theme.js';
 import { rerender } from '../../ui/nav.js';
 import { sendTest, notificationPermission, checkReminders } from '../../features/reminders.js';
-import { subscribe } from '../../features/push.js';
+import { subscribe, pushLog } from '../../features/push.js';
 
 const s = () => store.state.settings;
 
@@ -31,6 +31,36 @@ export const appearance = {
   },
 };
 
+// What the server did with this device's notifications: the last deliveries (with the push service's answer)
+// and what is still waiting – so "no notification came" can be told apart from "it was never sent".
+const LOG_TITLES = { start: 'notify.missingTitle', soll: 'notify.targetTitle', out: 'notify.autoOutTitle', test: 'settings.testTitle' };
+const when = ms => {
+  const d = new Date(ms);
+  return `${weekdayShort(d.getDay())} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+function deliveryState({ status, reason }) {
+  if (status >= 200 && status < 300) return 'sent';
+  if (reason === 'expired') return 'expired';
+  return status === 0 || status === 429 || status >= 500 ? 'retry' : 'refused';
+}
+async function showLog(view) {
+  const box = $('#rLog', view);
+  const data = box && await pushLog();
+  if (!data || !box.isConnected) return;
+  const title = tag => t(LOG_TITLES[tag.split('-')[0]] || 'settings.testTitle');
+  const rows = [
+    ...data.waiting.map(j => ({ at: j.at, html: `<span>${esc(title(j.tag))}</span><span>${when(j.at)}</span><span class="muted">${t('settings.delivery.waiting')}</span>` })),
+    ...data.log.map(l => {
+      const state = deliveryState(l);
+      const why = state === 'retry' || state === 'refused' ? [l.status || null, l.reason].filter(Boolean).join(' ') : '';
+      const detail = why ? ` (${esc(why)})` : '';
+      return { at: l.sent_at, html: `<span>${esc(title(l.tag))}</span><span>${when(l.sent_at)}</span><span class="delivery-${state}">${t(`settings.delivery.${state}`)}${detail}</span>` };
+    }),
+  ].sort((a, b) => b.at - a.at);
+  box.innerHTML = rows.length ? `<div class="pick-label">${t('settings.delivery.title')}</div>
+    <ul class="list compact delivery">${rows.map(r => `<li>${r.html}</li>`).join('')}</ul>` : '';
+}
+
 export const reminders = {
   html: () => {
     const rs = s().remind, perm = notificationPermission();
@@ -43,7 +73,8 @@ export const reminders = {
       ${settingRow(t('settings.remindAt'), `<input type="time" id="rAt" value="${rs.at}">`)}
       ${settingRow(t('settings.forgotAfter'), `<select id="rForgot">${hours}</select>`)}
       <p class="hint">${perm === 'denied' ? t('settings.notifyBlocked') + ' ' : ''}${t('settings.notifyHint')}</p>
-      <p class="hint test-result" id="rResult" role="status" hidden></p></section>`;
+      <p class="hint test-result" id="rResult" role="status" hidden></p>
+      <div id="rLog"></div></section>`;
   },
   bind: view => {
     $('#rOn', view).onchange = async e => {
@@ -67,7 +98,9 @@ export const reminders = {
       out.textContent = t(`settings.test.${result}`);
       out.dataset.result = result;
       out.hidden = false;
+      showLog(view);
     });
+    showLog(view);
   },
 };
 

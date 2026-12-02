@@ -1,8 +1,9 @@
 export { VaultChannel } from './channel.js';
-import { sendPush } from './webpush.js';
+import { sendPush, outcome } from './webpush.js';
 import pushSchema from '../migrations/0002_push.sql';
 import sentSchema from '../migrations/0003_push_sent.sql';
 import goneSchema from '../migrations/0004_push_gone.sql';
+import logSchema from '../migrations/0005_push_log.sql';
 
 const MAX_BLOB = 2_000_000;
 const MAX_PAYLOAD = 2_000;
@@ -17,6 +18,8 @@ const MAX_JOBS = 20;
 const PUSH_STALE_MS = 10 * 60 * 1000;
 const PUSH_IDLE_MS = 60 * 86_400_000;
 const SENT_KEEP_MS = 2 * 86_400_000;
+const LOG_KEEP_MS = 7 * 86_400_000;
+const LOG_SHOWN = 12;
 const SEND_CRON = '* * * * *';
 // Only the browsers' own push services may be called, so the server cannot be used to reach other hosts.
 const PUSH_HOSTS = ['push.apple.com', 'fcm.googleapis.com', 'push.services.mozilla.com', 'notify.windows.com'];
@@ -128,7 +131,7 @@ async function claimPairing(request, env) {
 // The push tables create themselves, so a deploy alone is enough to enable push.
 let pushReady;
 const ensurePushSchema = env => (pushReady ||= env.DB.batch(
-  [pushSchema, sentSchema, goneSchema].join(';').replace(/--[^\n]*/g, '').split(';').map(q => q.trim()).filter(Boolean).map(q => env.DB.prepare(q)),
+  [pushSchema, sentSchema, goneSchema, logSchema].join(';').replace(/--[^\n]*/g, '').split(';').map(q => q.trim()).filter(Boolean).map(q => env.DB.prepare(q)),
 ).catch(e => { pushReady = null; throw e; }));
 
 function allowedPushHost(host, env) {
@@ -168,14 +171,33 @@ async function putPush(request, env) {
   ]);
 }
 
+const findSub = async (env, endpoint) => env.DB.prepare('SELECT * FROM push_subs WHERE id = ?').bind(await sha256Hex(String(endpoint || ''))).first();
+
+const logPush = (env, subId, tag, at, result) => env.DB.prepare('INSERT INTO push_log (sub_id, tag, at, sent_at, status, reason) VALUES (?, ?, ?, ?, ?, ?)')
+  .bind(subId, tag, at, Date.now(), result.status, result.reason).run();
+
 async function testPush(request, env) {
   await ensurePushSchema(env);
   const { endpoint, title, body } = await readJson(request, 2_000);
-  const sub = await env.DB.prepare('SELECT * FROM push_subs WHERE id = ?').bind(await sha256Hex(String(endpoint))).first();
+  const sub = await findSub(env, endpoint);
   if (!sub) throw new HttpError(404, 'not_found');
-  const status = await sendPush(sub, { title: String(title).slice(0, 100), body: String(body).slice(0, 300), tag: 'test', at: Date.now() }, env, 60).catch(() => 0);
-  if (status === 404 || status === 410) await dropSub(env, sub.id, true);
-  return { status };
+  const now = Date.now();
+  const result = await sendPush(sub, { title: String(title).slice(0, 100), body: String(body).slice(0, 300), tag: 'test', at: now }, env, 60);
+  const kind = outcome(result);
+  if (kind === 'gone') await dropSub(env, sub.id, true);
+  else await logPush(env, sub.id, 'test', now, result);
+  return { outcome: kind, status: result.status, reason: result.reason };
+}
+
+// The latest deliveries and the notices still waiting for one subscription – shown in the app's settings.
+async function pushLog(request, env) {
+  await ensurePushSchema(env);
+  const { endpoint } = await readJson(request, 2_000);
+  const sub = await findSub(env, endpoint);
+  if (!sub) throw new HttpError(404, 'not_found');
+  const log = await env.DB.prepare('SELECT tag, at, sent_at, status, reason FROM push_log WHERE sub_id = ? ORDER BY sent_at DESC LIMIT ?').bind(sub.id, LOG_SHOWN).all();
+  const jobs = await env.DB.prepare('SELECT tag, at FROM push_jobs WHERE sub_id = ? ORDER BY at').bind(sub.id).all();
+  return { log: log.results, waiting: jobs.results };
 }
 
 // A push service replaced a subscription (sent by the app's service worker): the waiting notices move to the
@@ -201,6 +223,7 @@ const dropSub = (env, id, gone = false) => env.DB.batch([
   ...(gone ? [env.DB.prepare('INSERT OR REPLACE INTO push_gone (id, at) VALUES (?, ?)').bind(id, Date.now())] : []),
   env.DB.prepare('DELETE FROM push_jobs WHERE sub_id = ?').bind(id),
   env.DB.prepare('DELETE FROM push_sent WHERE sub_id = ?').bind(id),
+  env.DB.prepare('DELETE FROM push_log WHERE sub_id = ?').bind(id),
   env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(id),
 ]);
 
@@ -217,10 +240,12 @@ async function sendDuePushes(env) {
     const unclaim = () => env.DB.prepare('DELETE FROM push_sent WHERE sub_id = ? AND tag = ? AND at = ?').bind(...keys).run();
     if (!claimed || !taken) return claimed ? unclaim() : null;
     const left = Math.floor((job.at + PUSH_STALE_MS - now) / 1000);
-    if (left <= 0) return null;
-    const status = await sendPush(job, { title: job.title, body: job.body, tag: job.tag, at: job.at }, env, left).catch(() => 0);
-    if (status === 404 || status === 410) return dropSub(env, job.sub_id, true);
-    if (status < 200 || status >= 300) {
+    if (left <= 0) return logPush(env, job.sub_id, job.tag, job.at, { status: 0, reason: 'expired' });
+    const result = await sendPush(job, { title: job.title, body: job.body, tag: job.tag, at: job.at }, env, left);
+    const kind = outcome(result);
+    if (kind === 'gone') return dropSub(env, job.sub_id, true);
+    await logPush(env, job.sub_id, job.tag, job.at, result);
+    if (kind === 'retry') {
       await unclaim();
       await env.DB.prepare('INSERT OR IGNORE INTO push_jobs (sub_id, tag, at, title, body) VALUES (?, ?, ?, ?, ?)').bind(...keys, job.title, job.body).run();
     }
@@ -233,6 +258,7 @@ async function cleanUp(env) {
   await env.DB.prepare('DELETE FROM push_sent WHERE at < ?').bind(now - SENT_KEEP_MS).run();
   await env.DB.prepare('DELETE FROM pairings WHERE expires_at < ?').bind(now).run();
   await env.DB.prepare('DELETE FROM push_gone WHERE at < ?').bind(now - PUSH_IDLE_MS).run();
+  await env.DB.prepare('DELETE FROM push_log WHERE sent_at < ?').bind(now - LOG_KEEP_MS).run();
   const { results: idle } = await env.DB.prepare('SELECT id FROM push_subs WHERE updated_at < ?').bind(now - PUSH_IDLE_MS).all();
   await Promise.all(idle.map(s => dropSub(env, s.id)));
 }
@@ -261,6 +287,7 @@ export default {
         case 'POST /v1/pair': await createPairing(request, env); return json(null, 201, headers);
         case 'POST /v1/pair/claim': return json(await claimPairing(request, env), 200, headers);
         case 'PUT /v1/push': await putPush(request, env); return json(null, 204, headers);
+        case 'POST /v1/push/log': return json(await pushLog(request, env), 200, { ...headers, 'Cache-Control': 'no-store' });
         case 'POST /v1/push/renew': await renewPush(request, env); return json(null, 204, headers);
         case 'POST /v1/push/test': return json(await testPush(request, env), 200, headers);
         case 'GET /': return json({ service: 'clockwise-sync', ok: true }, 200, headers);

@@ -80,11 +80,16 @@ export default {
     language: 'Sprache', languageSystem: 'System',
     reminders: 'Erinnerungen', notifications: 'Benachrichtigungen', notifyTarget: 'Melden, wenn Soll erreicht',
     remindAt: 'Einstempeln bis', forgotAfter: 'Automatisch ausstempeln nach', off: 'aus',
+    delivery: {
+      title: 'Zustellung', waiting: 'geplant', sent: 'verschickt', retry: 'nicht erreicht', refused: 'abgelehnt',
+      expired: 'verfallen',
+    },
     test: {
       sent: 'Über den Server verschickt – Mitteilungen kommen auch bei geschlossener App.',
       renewed: 'Die Anmeldung für Mitteilungen war abgelaufen und ist erneuert. Bitte noch einmal auf Test tippen.',
       local: 'Auf diesem Gerät gibt es keine Mitteilungen bei geschlossener App – auf dem iPhone nur in der App vom Home-Bildschirm.',
-      failed: 'Server nicht erreichbar – der Test kam nur von der offenen App. Bei geschlossener App kommen gerade keine Mitteilungen.',
+      refused: 'Der Mitteilungsdienst hat den Test abgelehnt – Grund siehe Zustellung.',
+      failed: 'Server nicht erreichbar – der Test wurde nicht verschickt.',
     },
     sendTest: 'Test senden', testTitle: 'Test', testBody: 'Benachrichtigungen funktionieren.',
     notifyBlocked: 'Benachrichtigungen sind im Browser blockiert – bitte in den Website-Einstellungen erlauben.',

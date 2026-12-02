@@ -111,7 +111,13 @@ test('push: schedule validation, test send', async () => {
     assert.equal((await call('PUT', '/v1/push', { body: { subscription: { ...subscription, endpoint }, items: [] } })).status, 400, endpoint);
   }
 
-  assert.deepEqual(await (await call('POST', '/v1/push/test', { body: { endpoint: subscription.endpoint, title: 't', body: 'b' } })).json(), { status: 0 });
+  assert.deepEqual(await (await call('POST', '/v1/push/test', { body: { endpoint: subscription.endpoint, title: 't', body: 'b' } })).json(),
+    { outcome: 'retry', status: 0, reason: 'unreachable' });
+  // The attempt shows up in the delivery log, next to the notices still waiting.
+  const { log, waiting } = await (await call('POST', '/v1/push/log', { body: { endpoint: subscription.endpoint } })).json();
+  assert.deepEqual(log.map(l => [l.tag, l.status, l.reason]), [['test', 0, 'unreachable']]);
+  assert.ok(Array.isArray(waiting));
+  assert.equal((await call('POST', '/v1/push/log', { body: { endpoint: 'https://push.invalid/unknown' } })).status, 404);
   assert.equal((await call('POST', '/v1/push/test', { body: { endpoint: 'https://push.invalid/unknown', title: 't', body: 'b' } })).status, 404);
   // Notices that are already more than ten minutes overdue are not even stored.
   const late = { ...item, tag: 'late', at: Date.now() - 11 * 60_000 };

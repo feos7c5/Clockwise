@@ -80,11 +80,16 @@ export default {
     language: 'Language', languageSystem: 'System',
     reminders: 'Reminders', notifications: 'Notifications', notifyTarget: 'Notify when target is reached',
     remindAt: 'Clock in by', forgotAfter: 'Clock out automatically after', off: 'off',
+    delivery: {
+      title: 'Delivery', waiting: 'scheduled', sent: 'sent', retry: 'not reached', refused: 'refused',
+      expired: 'expired',
+    },
     test: {
       sent: 'Sent through the server – notifications also arrive with the app closed.',
       renewed: 'The notification subscription had expired and is renewed. Please tap Test once more.',
       local: 'This device gets no notifications with the app closed – on iPhone only in the app added to the Home Screen.',
-      failed: 'Server not reachable – the test only came from the open app. With the app closed, no notifications arrive right now.',
+      refused: 'The push service refused the test – see Delivery for the reason.',
+      failed: 'Server not reachable – the test was not sent.',
     },
     sendTest: 'Send test', testTitle: 'Test', testBody: 'Notifications work.',
     notifyBlocked: 'Notifications are blocked in the browser – please allow them in the site settings.',

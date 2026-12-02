@@ -5,12 +5,11 @@ import { now, running, isWorkday, atMin, clockOutDue, autoClockOut } from '../co
 import { rerender } from '../ui/nav.js';
 import { t, tIn, language } from '../i18n/index.js';
 import { syncSettled, publishDevice, ownDeviceId } from '../sync/engine.js';
-import { initPush, syncPush, pushActive, sendPushTest, currentSubscription } from './push.js';
+import { initPush, syncPush, pushSupported, sendPushTest, currentSubscription } from './push.js';
 
 const FLAGS_KEY = 'stempeluhr-notified';
 // Same limit as on the server: a notice more than ten minutes late is not shown any more.
-const LOCAL_WINDOW_MS = 10 * 60_000;
-const RECENT_MS = 10 * 60_000;
+const LATE_MS = 10 * 60_000;
 const LOOKAHEAD_DAYS = 7;
 
 export const notificationPermission = () => ('Notification' in window ? Notification.permission : 'unsupported');
@@ -59,7 +58,7 @@ export const upcoming = (n = now()) => itemsFor(store.state.settings.remind, lan
 // so a device that has not yet received the newest data never overwrites them. Removed devices get an empty
 // list.
 function targets(n, others) {
-  const recent = items => items.filter(i => i.at > Date.now() - RECENT_MS);
+  const recent = items => items.filter(i => i.at > Date.now() - LATE_MS);
   const list = [], own = currentSubscription(), me = ownDeviceId();
   if (own) list.push({ subscription: own, items: recent(upcoming(n)), own: true });
   if (!others) return list;
@@ -71,13 +70,11 @@ function targets(n, others) {
   return list;
 }
 
-// Fallback only when the server can't deliver (no push here, or it refused): notify from the open app, once
-// per item. While the server is still being asked – right after opening – nothing is shown, as the server
-// has most likely sent these already.
+// On a device without push the open app notifies by itself, once per item.
 async function notifyLocally(items) {
   let flags;
   try { flags = JSON.parse(localStorage.getItem(FLAGS_KEY)) || {}; } catch (e) { flags = {}; }
-  const due = items.filter(i => i.at <= Date.now() && Date.now() - i.at < LOCAL_WINDOW_MS && !flags[i.tag]);
+  const due = items.filter(i => i.at <= Date.now() && Date.now() - i.at < LATE_MS && !flags[i.tag]);
   for (const item of due) if (await notify(item)) flags[item.tag] = item.at;
   for (const tag in flags) if (Date.now() - flags[tag] > 86_400_000) delete flags[tag];
   localStorage.setItem(FLAGS_KEY, JSON.stringify(flags));
@@ -95,14 +92,15 @@ export async function checkReminders({ keepalive = false } = {}) {
     if (others) changedHere = false;
     await syncPush(targets(now(), others), { keepalive });
   }
-  if (pushActive() === false) await notifyLocally(before);
+  if (!pushSupported()) await notifyLocally(before);
 }
 
 // Returns what happened, so the settings can say whether notifications also arrive with the app closed.
+// Only a device without push shows the test by itself.
 export async function sendTest() {
   const title = t('settings.testTitle'), body = t('settings.testBody');
   const result = await sendPushTest(title, body);
-  if (result === 'failed' || result === 'local') await notify({ title, body, tag: 'test' });
+  if (result === 'local') await notify({ title, body, tag: 'test' });
   return result;
 }
 

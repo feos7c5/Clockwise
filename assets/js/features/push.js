@@ -5,12 +5,14 @@ const SENT_KEY = 'clockwise-push-sent';
 const RESEND_MS = 15 * 60_000;
 const SERVER_KEY = Uint8Array.from(atob(VAPID_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
-// active: null until the server has answered once – only a clear "no" lets the app notify by itself.
-let reg = null, sub = null, pending = null, active = null, running = null, queued = null, onSubscribed = async () => {};
-export const pushActive = () => active;
+let reg = null, sub = null, pending = null, running = null, queued = null, onSubscribed = async () => {};
+let markReady;
+const ready = new Promise(resolve => { markReady = resolve; });
 export const currentSubscription = () => (sub ? sub.toJSON() : null);
 
-const supported = () => Boolean(SYNC_URL) && 'PushManager' in window && 'serviceWorker' in navigator;
+// Without push (no server configured, or a browser without it – on iPhone outside the Home Screen app) the
+// open app is the only way to notify.
+export const pushSupported = () => Boolean(SYNC_URL) && 'PushManager' in window && 'serviceWorker' in navigator;
 const wanted = () => store.state.settings.remind.on && Notification.permission === 'granted';
 
 const post = (method, path, body, keepalive = false) => fetch(SYNC_URL + path, {
@@ -41,10 +43,11 @@ async function renew() {
 }
 
 export async function initPush(resync) {
-  if (!supported()) { active = false; return; }
+  if (!pushSupported()) return markReady();
   onSubscribed = resync;
   reg = await navigator.serviceWorker.ready;
   sub = await reg.pushManager.getSubscription();
+  markReady();
   if (!sub) document.addEventListener('click', subscribe, true);
   await resync();
 }
@@ -56,21 +59,15 @@ const readSent = () => { try { return JSON.parse(localStorage.getItem(SENT_KEY))
 // another device replaced it with an older one. One rejected list does not stop the others.
 async function upload(targets, keepalive) {
   const sent = readSent();
-  let ownOk = false;
   for (const { subscription, items, own } of targets) {
     const body = JSON.stringify({ subscription, items }), prev = sent[subscription.endpoint];
     const fresh = prev && prev.body === body && (!own || !items.length || Date.now() - prev.at < RESEND_MS);
-    let ok = fresh;
-    if (!fresh) {
-      const res = await post('PUT', '/v1/push', body, keepalive).catch(() => null);
-      ok = Boolean(res?.ok);
-      if (own && res?.status === 410) await renew();
-      // A list the server refuses (bad or expired push address) is not retried until it changes.
-      else if (ok || res?.status === 400 || res?.status === 410) sent[subscription.endpoint] = { body, at: Date.now() };
-    }
-    if (own) ownOk = ok;
+    if (fresh) continue;
+    const res = await post('PUT', '/v1/push', body, keepalive).catch(() => null);
+    if (own && res?.status === 410) await renew();
+    // A list the server refuses (bad or expired push address) is not retried until it changes.
+    else if (res?.ok || res?.status === 400 || res?.status === 410) sent[subscription.endpoint] = { body, at: Date.now() };
   }
-  active = Boolean(sub) && ownOk;
   localStorage.setItem(SENT_KEY, JSON.stringify(sent));
 }
 
@@ -84,18 +81,25 @@ export function syncPush(targets, { keepalive = false } = {}) {
   return running;
 }
 
-// 'sent': on its way through the server (arrives with the app closed too), 'renewed': the subscription had
+// 'sent': accepted by the push service (arrives with the app closed too), 'renewed': the subscription had
 // expired and is renewed with the next tap, 'local': this device has no push (e.g. iPhone outside the Home
-// Screen app), 'failed': server or push service not reachable.
+// Screen app), 'refused': the push service refused it, 'failed': server or push service not reachable.
 export async function sendPushTest(title, body) {
   const s = sub || await subscribe();
   if (!s) return 'local';
   const res = await post('POST', '/v1/push/test', { endpoint: s.endpoint, title, body }).catch(() => null);
-  const status = res?.ok ? (await res.json()).status : res?.status === 404 ? 404 : 0;
-  if (status >= 200 && status < 300) return 'sent';
-  if (status === 404 || status === 410) {
-    await renew();
-    return 'renewed';
-  }
-  return 'failed';
+  if (res?.status === 404) { await renew(); return 'renewed'; }
+  const result = res?.ok ? await res.json() : null;
+  if (result?.outcome === 'gone') { await renew(); return 'renewed'; }
+  if (result?.outcome === 'sent') return 'sent';
+  return result?.outcome === 'fail' ? 'refused' : 'failed';
+}
+
+// The server's delivery log for this device: { log: [{ tag, at, sent_at, status, reason }], waiting: [{ tag, at }] },
+// or null without a subscription or connection.
+export async function pushLog() {
+  await ready;
+  if (!sub) return null;
+  const res = await post('POST', '/v1/push/log', { endpoint: sub.endpoint }).catch(() => null);
+  return res?.ok ? res.json() : null;
 }
