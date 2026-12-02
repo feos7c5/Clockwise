@@ -42,7 +42,8 @@ export const reminders = {
       <label class="switch"><span>${t('settings.notifyTarget')}</span><input type="checkbox" id="rSoll" ${rs.soll ? 'checked' : ''}></label>
       ${settingRow(t('settings.remindAt'), `<input type="time" id="rAt" value="${rs.at}">`)}
       ${settingRow(t('settings.forgotAfter'), `<select id="rForgot">${hours}</select>`)}
-      <p class="hint">${perm === 'denied' ? t('settings.notifyBlocked') + ' ' : ''}${t('settings.notifyHint')}</p></section>`;
+      <p class="hint">${perm === 'denied' ? t('settings.notifyBlocked') + ' ' : ''}${t('settings.notifyHint')}</p>
+      <p class="hint test-result" id="rResult" role="status" hidden></p></section>`;
   },
   bind: view => {
     $('#rOn', view).onchange = async e => {
@@ -58,7 +59,15 @@ export const reminders = {
     $('#rAt', view).onchange = e => { update(x => (x.remind.at = e.target.value || '09:00')); checkReminders(); };
     $('#rForgot', view).onchange = e => { update(x => (x.remind.forgot = +e.target.value)); checkReminders(); };
     $('#rSoll', view).onchange = e => { update(x => (x.remind.soll = e.target.checked)); checkReminders(); };
-    $('#rTest', view)?.addEventListener('click', sendTest);
+    $('#rTest', view)?.addEventListener('click', async e => {
+      const button = e.currentTarget, out = $('#rResult', view);
+      button.disabled = true;
+      const result = await sendTest();
+      button.disabled = false;
+      out.textContent = t(`settings.test.${result}`);
+      out.dataset.result = result;
+      out.hidden = false;
+    });
   },
 };
 

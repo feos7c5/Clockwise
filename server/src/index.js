@@ -2,6 +2,7 @@ export { VaultChannel } from './channel.js';
 import { sendPush } from './webpush.js';
 import pushSchema from '../migrations/0002_push.sql';
 import sentSchema from '../migrations/0003_push_sent.sql';
+import goneSchema from '../migrations/0004_push_gone.sql';
 
 const MAX_BLOB = 2_000_000;
 const MAX_PAYLOAD = 2_000;
@@ -127,7 +128,7 @@ async function claimPairing(request, env) {
 // The push tables create themselves, so a deploy alone is enough to enable push.
 let pushReady;
 const ensurePushSchema = env => (pushReady ||= env.DB.batch(
-  (pushSchema + ';' + sentSchema).split(';').map(q => q.trim()).filter(Boolean).map(q => env.DB.prepare(q)),
+  [pushSchema, sentSchema, goneSchema].join(';').replace(/--[^\n]*/g, '').split(';').map(q => q.trim()).filter(Boolean).map(q => env.DB.prepare(q)),
 ).catch(e => { pushReady = null; throw e; }));
 
 function allowedPushHost(host, env) {
@@ -154,6 +155,7 @@ async function putPush(request, env) {
   const sub = pushSubscription(subscription || {}, env);
   if (!Array.isArray(items) || items.length > MAX_JOBS || !items.every(validJob)) throw new HttpError(400, 'bad_request');
   const id = await sha256Hex(sub.endpoint), now = Date.now();
+  if (await env.DB.prepare('SELECT 1 FROM push_gone WHERE id = ?').bind(id).first()) throw new HttpError(410, 'gone');
   // The new list replaces everything still waiting, also jobs that are due but not sent yet; a job that was
   // already delivered is never sent twice.
   await env.DB.batch([
@@ -171,7 +173,9 @@ async function testPush(request, env) {
   const { endpoint, title, body } = await readJson(request, 2_000);
   const sub = await env.DB.prepare('SELECT * FROM push_subs WHERE id = ?').bind(await sha256Hex(String(endpoint))).first();
   if (!sub) throw new HttpError(404, 'not_found');
-  return { status: await sendPush(sub, { title: String(title).slice(0, 100), body: String(body).slice(0, 300), tag: 'test', at: Date.now() }, env, 60).catch(() => 0) };
+  const status = await sendPush(sub, { title: String(title).slice(0, 100), body: String(body).slice(0, 300), tag: 'test', at: Date.now() }, env, 60).catch(() => 0);
+  if (status === 404 || status === 410) await dropSub(env, sub.id, true);
+  return { status };
 }
 
 // A push service replaced a subscription (sent by the app's service worker): the waiting notices move to the
@@ -192,7 +196,9 @@ async function renewPush(request, env) {
   ]);
 }
 
-const dropSub = (env, id) => env.DB.batch([
+// `gone`: the push service said the address no longer exists – remember it, so it is not taken up again.
+const dropSub = (env, id, gone = false) => env.DB.batch([
+  ...(gone ? [env.DB.prepare('INSERT OR REPLACE INTO push_gone (id, at) VALUES (?, ?)').bind(id, Date.now())] : []),
   env.DB.prepare('DELETE FROM push_jobs WHERE sub_id = ?').bind(id),
   env.DB.prepare('DELETE FROM push_sent WHERE sub_id = ?').bind(id),
   env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(id),
@@ -213,7 +219,7 @@ async function sendDuePushes(env) {
     const left = Math.floor((job.at + PUSH_STALE_MS - now) / 1000);
     if (left <= 0) return null;
     const status = await sendPush(job, { title: job.title, body: job.body, tag: job.tag, at: job.at }, env, left).catch(() => 0);
-    if (status === 404 || status === 410) return dropSub(env, job.sub_id);
+    if (status === 404 || status === 410) return dropSub(env, job.sub_id, true);
     if (status < 200 || status >= 300) {
       await unclaim();
       await env.DB.prepare('INSERT OR IGNORE INTO push_jobs (sub_id, tag, at, title, body) VALUES (?, ?, ?, ?, ?)').bind(...keys, job.title, job.body).run();
@@ -226,6 +232,7 @@ async function cleanUp(env) {
   const now = Date.now();
   await env.DB.prepare('DELETE FROM push_sent WHERE at < ?').bind(now - SENT_KEEP_MS).run();
   await env.DB.prepare('DELETE FROM pairings WHERE expires_at < ?').bind(now).run();
+  await env.DB.prepare('DELETE FROM push_gone WHERE at < ?').bind(now - PUSH_IDLE_MS).run();
   const { results: idle } = await env.DB.prepare('SELECT id FROM push_subs WHERE updated_at < ?').bind(now - PUSH_IDLE_MS).all();
   await Promise.all(idle.map(s => dropSub(env, s.id)));
 }

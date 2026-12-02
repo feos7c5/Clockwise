@@ -31,6 +31,15 @@ export function subscribe() {
     .finally(() => { pending = null; });
 }
 
+// The push service has given up on this subscription (expired). Drop it here too; the next tap anywhere in the
+// app subscribes again (iOS only allows that within a tap) and sends the lists to the new address.
+async function renew() {
+  const old = sub;
+  sub = null;
+  await old?.unsubscribe().catch(() => {});
+  document.addEventListener('click', subscribe, true);
+}
+
 export async function initPush(resync) {
   if (!supported()) { active = false; return; }
   onSubscribed = resync;
@@ -55,8 +64,9 @@ async function upload(targets, keepalive) {
     if (!fresh) {
       const res = await post('PUT', '/v1/push', body, keepalive).catch(() => null);
       ok = Boolean(res?.ok);
-      // A list the server refuses (e.g. an outdated push address) is not retried until it changes.
-      if (ok || res?.status === 400) sent[subscription.endpoint] = { body, at: Date.now() };
+      if (own && res?.status === 410) await renew();
+      // A list the server refuses (bad or expired push address) is not retried until it changes.
+      else if (ok || res?.status === 400 || res?.status === 410) sent[subscription.endpoint] = { body, at: Date.now() };
     }
     if (own) ownOk = ok;
   }
@@ -74,10 +84,18 @@ export function syncPush(targets, { keepalive = false } = {}) {
   return running;
 }
 
+// 'sent': on its way through the server (arrives with the app closed too), 'renewed': the subscription had
+// expired and is renewed with the next tap, 'local': this device has no push (e.g. iPhone outside the Home
+// Screen app), 'failed': server or push service not reachable.
 export async function sendPushTest(title, body) {
   const s = sub || await subscribe();
-  if (!s) return false;
+  if (!s) return 'local';
   const res = await post('POST', '/v1/push/test', { endpoint: s.endpoint, title, body }).catch(() => null);
-  const status = res?.ok ? (await res.json()).status : 0;
-  return status >= 200 && status < 300;
+  const status = res?.ok ? (await res.json()).status : res?.status === 404 ? 404 : 0;
+  if (status >= 200 && status < 300) return 'sent';
+  if (status === 404 || status === 410) {
+    await renew();
+    return 'renewed';
+  }
+  return 'failed';
 }

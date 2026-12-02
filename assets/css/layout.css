@@ -39,6 +39,8 @@ main { max-width: var(--content-w); margin: 0 auto; padding: 0 var(--gutter) var
 
 .hint { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .hint.version { text-align: center; }
+.test-result[data-result="sent"] { color: var(--accent); }
+.test-result[data-result="failed"], .test-result[data-result="local"] { color: var(--minus); }
 .warn { margin-top: var(--sp-3); font-size: var(--fs-sm); color: var(--warn); }
 .tabs {
   --pad: var(--sp-1);

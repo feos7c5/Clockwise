@@ -98,9 +98,12 @@ export async function checkReminders({ keepalive = false } = {}) {
   if (pushActive() === false) await notifyLocally(before);
 }
 
+// Returns what happened, so the settings can say whether notifications also arrive with the app closed.
 export async function sendTest() {
   const title = t('settings.testTitle'), body = t('settings.testBody');
-  if (!(await sendPushTest(title, body))) await notify({ title, body, tag: 'test' });
+  const result = await sendPushTest(title, body);
+  if (result === 'failed' || result === 'local') await notify({ title, body, tag: 'test' });
+  return result;
 }
 
 export function startReminders() {

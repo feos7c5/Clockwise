@@ -76,8 +76,14 @@ Apple, Google, Mozilla and Microsoft are accepted as targets.
 
 Late notices are worthless ("7 h worked" after clocking out at 8 h), so nothing is delivered more than ten
 minutes after its time: the server neither sends nor retries it, the push service drops it after that (TTL),
-and one that still arrives late is removed right away. The open app only notifies by itself when push is not
+and the open app only notifies by itself when push is not
 available – not while it is still waiting for the server after being opened.
+
+Push services retire subscriptions now and then. When one answers that an address is gone, the server forgets
+it and remembers it as expired; the app is told so on its next upload (410), drops the subscription and takes
+out a new one with the next tap. A service worker that is told about a replaced subscription
+(`pushsubscriptionchange`) moves the waiting notices to the new address right away. "Send test" in the
+settings says whether a notice went through the server, so arriving with the app closed can be checked.
 
 The clock-out itself is written into the data once the device has synced, at the moment the limit was reached.
 It counts as only just newer than the clock-in, so a real clock-out made on another device always wins.
