@@ -174,6 +174,24 @@ async function testPush(request, env) {
   return { status: await sendPush(sub, { title: String(title).slice(0, 100), body: String(body).slice(0, 300), tag: 'test', at: Date.now() }, env, 60).catch(() => 0) };
 }
 
+// A push service replaced a subscription (sent by the app's service worker): the waiting notices move to the
+// new address, so they still arrive while the app stays closed.
+async function renewPush(request, env) {
+  await ensurePushSchema(env);
+  const { old, subscription } = await readJson(request, 4_000);
+  const oldId = await sha256Hex(String(old || ''));
+  if (!(await env.DB.prepare('SELECT 1 FROM push_subs WHERE id = ?').bind(oldId).first())) throw new HttpError(404, 'not_found');
+  const sub = pushSubscription(subscription || {}, env), id = await sha256Hex(sub.endpoint);
+  if (id === oldId) return;
+  await env.DB.batch([
+    env.DB.prepare('INSERT OR REPLACE INTO push_subs (id, endpoint, p256dh, auth, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, sub.endpoint, sub.p256dh, sub.auth, Date.now()),
+    env.DB.prepare('UPDATE OR REPLACE push_jobs SET sub_id = ? WHERE sub_id = ?').bind(id, oldId),
+    env.DB.prepare('UPDATE OR REPLACE push_sent SET sub_id = ? WHERE sub_id = ?').bind(id, oldId),
+    env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(oldId),
+  ]);
+}
+
 const dropSub = (env, id) => env.DB.batch([
   env.DB.prepare('DELETE FROM push_jobs WHERE sub_id = ?').bind(id),
   env.DB.prepare('DELETE FROM push_sent WHERE sub_id = ?').bind(id),
@@ -236,6 +254,7 @@ export default {
         case 'POST /v1/pair': await createPairing(request, env); return json(null, 201, headers);
         case 'POST /v1/pair/claim': return json(await claimPairing(request, env), 200, headers);
         case 'PUT /v1/push': await putPush(request, env); return json(null, 204, headers);
+        case 'POST /v1/push/renew': await renewPush(request, env); return json(null, 204, headers);
         case 'POST /v1/push/test': return json(await testPush(request, env), 200, headers);
         case 'GET /': return json({ service: 'clockwise-sync', ok: true }, 200, headers);
         default: return json({ error: 'not_found' }, 404, headers);

@@ -116,6 +116,23 @@ self.addEventListener('push', e => {
     .then(list => list.filter(n => n.body === options.body).forEach(n => n.close()))));
 });
 
+// The push service can replace a subscription at any time (it expires or its keys rotate). Without this, the
+// server would keep sending to the old address and nothing would arrive until the app is opened again – after
+// a few days away, the first workday's reminder would be lost. Same values as assets/js/sync/config.js.
+const SYNC_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? 'http://localhost:8787' : 'https://clockwise-sync.clockwise-sync.workers.dev';
+const VAPID_KEY = 'BKJpYyb0LUhUqemyKZ7h4RgOjimuvTsYPvLFVi8DRkuuvP7V1w9gK-Pktj5K0GXg2j8V-BwEsTa7YfR6iCXaxcM';
+self.addEventListener('pushsubscriptionchange', e => {
+  e.waitUntil((async () => {
+    const old = e.oldSubscription;
+    if (!old) return;
+    const key = Uint8Array.from(atob(VAPID_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const fresh = e.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await fetch(`${SYNC_URL}/v1/push/renew`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old: old.endpoint, subscription: fresh.toJSON() }),
+    });
+  })().catch(() => {}));
+});
+
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(

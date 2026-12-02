@@ -118,3 +118,17 @@ test('push: schedule validation, test send', async () => {
   assert.equal((await call('PUT', '/v1/push', { body: { subscription, items: [late] } })).status, 204);
 
 });
+
+test('push: a replaced subscription takes its waiting notices along', async () => {
+  const keys = { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) };
+  const old = { endpoint: `https://push.invalid/${token()}`, keys }, fresh = { endpoint: `https://push.invalid/${token()}`, keys };
+  const job = { tag: 'start-2099-01-05', at: Date.now() + 86_400_000, title: 'Arbeitsbeginn', body: 'Noch nicht eingestempelt.' };
+  assert.equal((await call('PUT', '/v1/push', { body: { subscription: old, items: [job] } })).status, 204);
+  assert.equal((await call('POST', '/v1/push/renew', { body: { old: old.endpoint, subscription: fresh } })).status, 204);
+  // The old address is gone, the new one is known (a test push to it is attempted, push.invalid cannot answer).
+  assert.equal((await call('POST', '/v1/push/test', { body: { endpoint: old.endpoint, title: 't', body: 'b' } })).status, 404);
+  assert.equal((await call('POST', '/v1/push/test', { body: { endpoint: fresh.endpoint, title: 't', body: 'b' } })).status, 200);
+  // Unknown old address, or a new one outside the known push services: refused.
+  assert.equal((await call('POST', '/v1/push/renew', { body: { old: old.endpoint, subscription: fresh } })).status, 404);
+  assert.equal((await call('POST', '/v1/push/renew', { body: { old: fresh.endpoint, subscription: { endpoint: 'https://evil.example/x', keys } } })).status, 400);
+});

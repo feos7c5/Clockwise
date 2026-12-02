@@ -250,3 +250,10 @@ test('merge: deleting an unused entry reaches the other device, a later edit the
   a.tags.items.x.u = 30;
   assert.equal(merge(a, b).tags.items.x.name, 'Tippfehler');
 });
+
+test('service worker uses the same server and push key as the app', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
+  const config = await readFile(new URL('../assets/js/sync/config.js', import.meta.url), 'utf8');
+  for (const re of [/'(https:\/\/[^']+workers\.dev)'/, /VAPID_KEY = '([^']+)'/]) assert.equal(sw.match(re)?.[1], config.match(re)?.[1]);
+});
