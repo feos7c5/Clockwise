@@ -74,7 +74,8 @@
 .yearcal { display: grid; grid-template-columns: repeat(3, 1fr); align-items: start; gap: var(--sp-4) var(--sp-3); }
 .ym-head { display: block; margin: 0 0 var(--sp-1); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--muted); cursor: pointer; }
 .ym > div { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.ym i, .ym button[data-ds] { display: block; min-width: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 3px; background: var(--fill); cursor: pointer; }
+/* :where keeps this base rule weaker than the shades below (work, l1–l3, off). */
+.ym > div > :where(i, button) { display: block; min-width: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 3px; background: var(--fill); -webkit-appearance: none; appearance: none; cursor: pointer; }
 .ym i.pad { background: none; }
 .ym .work { background: var(--accent); }
 .ym .l1 { opacity: .35; } .ym .l2 { opacity: .55; } .ym .l3 { opacity: .8; }
