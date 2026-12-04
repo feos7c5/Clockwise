@@ -60,6 +60,7 @@ export default {
     vacationUsed: '{used} of {total} taken', planned: '{n} planned', prorated: 'prorated', carryIncluded: 'incl. {n} from {year}',
     overtime: 'Overtime', approxDays: '≈ {n} working days',
     months: 'Months', month: 'Month', noData: 'No data',
+    dayEmpty: 'No entry.', showMonth: 'Show in month',
     dayCounts: 'Days', present: 'Present', vacation: 'Vacation', sick: 'Sick', calendar: 'Year calendar',
   },
 

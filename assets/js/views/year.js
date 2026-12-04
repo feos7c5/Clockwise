@@ -1,14 +1,18 @@
-import { iso, fmtDur, addDays } from '../core/time.js';
+import { iso, fmtDur, addDays, parseISO } from '../core/time.js';
 import { vacationValue } from '../core/codes.js';
 import { sumRange, balance, vacationAccount, dayStats, avgWorkdayMin } from '../core/calc.js';
 import { store } from '../core/store.js';
 import { now, todayStr } from '../core/session.js';
-import { t, tn, monthName, formatNumber } from '../i18n/index.js';
-import { $, $$, tone, stat, cardHead, codeLabel } from '../ui/dom.js';
+import { t, tn, monthName, formatNumber, formatLongDate } from '../i18n/index.js';
+import { $, $$, esc, tone, stat, cardHead, codeLabel, holidayLabel } from '../ui/dom.js';
 import { ICON } from '../ui/icons.js';
 import { exportYearPdf } from '../features/report.js';
 import { exportCSV } from '../features/export.js';
 import { nav, goTo } from '../ui/nav.js';
+import { showDialog, dialogHead, closeDialog } from '../ui/dialog.js';
+import { holidayOn } from '../core/holidays.js';
+import { tagLabels } from '../ui/tag-select.js';
+import { openDayDialog } from './day-dialog.js';
 
 function monthRows(y, n) {
   let rows = '';
@@ -30,7 +34,7 @@ function cell(ds, n, today) {
   const st = dayStats(store.state, ds, n), code = st.day.code;
   const kind = st.ist ? 'work' : code && !['G', 'H', 'D'].includes(code) ? 'off' : '';
   const level = st.ist ? Math.min(4, Math.max(1, Math.ceil(st.ist / 150))) : 0;
-  return `<i class="${kind} ${level ? 'l' + level : ''} ${ds === today ? 'now' : ''}"></i>`;
+  return `<button type="button" class="${kind} ${level ? 'l' + level : ''} ${ds === today ? 'now' : ''}" data-ds="${ds}" aria-label="${ds}"></button>`;
 }
 
 function calendar(y, n) {
@@ -38,9 +42,32 @@ function calendar(y, n) {
   const months = [...Array(12)].map((_, m) => {
     const first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
     const cells = '<i class="pad"></i>'.repeat(lead) + [...Array(days)].map((_, d) => cell(iso(addDays(first, d)), n, today)).join('');
-    return `<button class="ym" data-m="${m}"><span>${monthName(m).slice(0, 3)}</span><div>${cells}</div></button>`;
+    return `<div class="ym"><button type="button" class="ym-head" data-m="${m}">${monthName(m).slice(0, 3)}</button><div>${cells}</div></div>`;
   }).join('');
   return `<section class="card">${cardHead(t('year.calendar'))}<div class="yearcal">${months}</div></section>`;
+}
+
+const openMonth = ds => { nav.month = { y: +ds.slice(0, 4), m: +ds.slice(5, 7) - 1 }; nav.scope = 'month'; goTo('overview'); };
+
+// A day of the calendar at a glance: hours, day type and blocks – from there into the day or its month.
+function openDayInfo(ds) {
+  const st = dayStats(store.state, ds, now()), day = st.day, hol = holidayOn(store.state.settings, ds);
+  const blocks = day.blocks.map(b => `<li><span>${b.in} – ${b.out || '…'}</span>
+    <span class="tag-labels">${tagLabels(b)}</span></li>`).join('');
+  const type = [day.code ? codeLabel(day.code) : '', hol ? holidayLabel(hol) : ''].filter(Boolean).join(' · ');
+  const hours = st.ist > 0 || st.soll > 0, empty = !hours && !blocks && !type && !day.note;
+  showDialog(`${dialogHead(formatLongDate(parseISO(ds)))}
+    ${type ? `<p class="day-type">${esc(type)}</p>` : ''}
+    ${empty ? `<p class="muted">${t('year.dayEmpty')}</p>` : ''}
+    ${hours ? `<section class="stats three">${stat(t('common.ist'), fmtDur(st.ist))}${stat(t('common.soll'), fmtDur(st.soll))}
+      ${stat(t('common.diff'), st.counts ? fmtDur(st.diff, true) : '–', '', st.counts ? tone(st.diff) : '')}</section>` : ''}
+    ${blocks ? `<ul class="list compact day-blocks">${blocks}</ul>` : ''}
+    ${day.note ? `<p class="day-note">${esc(day.note)}</p>` : ''}
+    <div class="dlg-foot"><button type="button" class="btn btn-ghost" id="dayMonth">${t('year.showMonth')}</button><span class="spacer"></span>
+      <button type="button" class="btn btn-primary" id="dayEdit">${t('common.edit')}</button></div>`, dlg => {
+    $('#dayMonth', dlg).onclick = () => { closeDialog(); openMonth(ds); };
+    $('#dayEdit', dlg).onclick = () => openDayDialog(ds);
+  }, { light: true });
 }
 
 export function renderYear(view) {
@@ -88,7 +115,8 @@ export function renderYear(view) {
     </section>
   </div>`;
 
-  $$('[data-m]', view).forEach(el => (el.onclick = () => { nav.month = { y, m: +el.dataset.m }; nav.scope = 'month'; goTo('overview'); }));
+  $$('[data-m]', view).forEach(el => (el.onclick = () => openMonth(`${y}-${String(+el.dataset.m + 1).padStart(2, '0')}-01`)));
+  $('.yearcal', view).onclick = e => { const ds = e.target.closest('[data-ds]')?.dataset.ds; if (ds) openDayInfo(ds); };
   $('#printYear', view).onclick = () => exportYearPdf(+y);
   $('#csvYear', view).onclick = () => exportCSV(+y);
 }

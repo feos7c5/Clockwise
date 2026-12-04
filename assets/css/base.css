@@ -2,6 +2,10 @@
 html { font-size: calc(16px * var(--scale)); }
 html, body { margin: 0; overflow-x: clip; overscroll-behavior: none; }
 html { touch-action: manipulation; scrollbar-width: none; }
+/* An app, not a page: holding a finger on buttons, numbers or the calendar must not select text or open the
+   copy menu. Only fields and the sync code stay selectable. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 ::-webkit-scrollbar { display: none; width: 0; height: 0; }
 body {
   min-height: calc(100lvh + 1px);

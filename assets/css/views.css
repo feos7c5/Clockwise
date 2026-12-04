@@ -72,15 +72,19 @@
 .notice-actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 
 .yearcal { display: grid; grid-template-columns: repeat(3, 1fr); align-items: start; gap: var(--sp-4) var(--sp-3); }
-.ym { display: block; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
-.ym span { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--muted); }
-.ym div { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.ym i { aspect-ratio: 1; border-radius: 3px; background: var(--fill); }
+.ym-head { display: block; margin: 0 0 var(--sp-1); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--muted); cursor: pointer; }
+.ym > div { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.ym i, .ym button[data-ds] { display: block; min-width: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 3px; background: var(--fill); cursor: pointer; }
 .ym i.pad { background: none; }
-.ym i.work { background: var(--accent); }
-.ym i.l1 { opacity: .35; } .ym i.l2 { opacity: .55; } .ym i.l3 { opacity: .8; }
-.ym i.off { background: var(--warn); opacity: .5; }
-.ym i.now { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+.ym .work { background: var(--accent); }
+.ym .l1 { opacity: .35; } .ym .l2 { opacity: .55; } .ym .l3 { opacity: .8; }
+.ym .off { background: var(--warn); opacity: .5; }
+.ym .now { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+.day-type { margin: 0 0 var(--sp-3); color: var(--muted); }
+.stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: var(--sp-3); }
+.day-blocks li { align-items: center; }
+.day-blocks .tag-labels { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1) var(--sp-3); }
+.day-note { margin: var(--sp-3) 0 0; white-space: pre-wrap; }
 button.notice.tappable { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 
 /* Phone held sideways (see layout.css): the clock stays on the left, everything else scrolls beside it. */

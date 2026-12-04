@@ -134,7 +134,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); backdrop-filter: blur(2px); }
 .pair-meta { text-align: center; font-size: var(--fs-sm); color: var(--muted); min-height: 1.4em; }
 .recovery-key {
   margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--fill);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-sm); word-break: break-all; user-select: all;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-sm); word-break: break-all; -webkit-user-select: all; user-select: all;
 }
 .input-action { display: flex; gap: var(--sp-2); align-items: center; }
 .input-action input { flex: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .08em; }
