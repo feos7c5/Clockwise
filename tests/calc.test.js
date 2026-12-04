@@ -203,3 +203,18 @@ test('tag totals for one entry split it over the other classes', async () => {
   assert.equal(Math.round(x.byClass.a.o + x.byClass.a.w), Math.round(x.total));
   assert.equal(Math.round(x.byClass.a.o), Math.round((240 / 600) * 555));
 });
+
+test('days before the first schedule belong to a former job and count nowhere', () => {
+  invalidateCalc();
+  const s = { ...settings, periods: [{ from: '2026-04-20', min: [420, 420, 420, 420, 420, 0, 0] }], vacation: {}, vacationCarry: {} };
+  const state = { settings: s, days: {
+    '2026-04-16': day(['08:00', '17:00']),
+    '2026-04-17': { blocks: [], code: 'U' },
+    '2026-04-20': day(['08:00', '15:45']),
+  } };
+  const at = new Date(2026, 3, 21, 12, 0);
+  assert.equal(dayStats(state, '2026-04-16', at).counts, false);
+  assert.equal(sumRange(state, '2026-04-01', '2026-04-20', at).ist, 420);
+  assert.equal(balance(state, '2026-04-20', at), 0);
+  assert.equal(vacationUsed(state, '2026'), 0);
+});

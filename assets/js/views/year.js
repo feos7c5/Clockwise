@@ -1,6 +1,6 @@
 import { iso, fmtDur, addDays, parseISO } from '../core/time.js';
 import { vacationValue } from '../core/codes.js';
-import { sumRange, balance, vacationAccount, dayStats, avgWorkdayMin } from '../core/calc.js';
+import { sumRange, balance, vacationAccount, dayStats, avgWorkdayMin, employed } from '../core/calc.js';
 import { store } from '../core/store.js';
 import { now, todayStr } from '../core/session.js';
 import { t, tn, monthName, formatNumber, formatLongDate } from '../i18n/index.js';
@@ -31,6 +31,7 @@ function monthRows(y, n) {
 
 // Shade of a day in the year calendar: worked (darker = longer), absent, or empty.
 function cell(ds, n, today) {
+  if (!employed(store.state.settings, ds)) return '<i class="out"></i>';
   const st = dayStats(store.state, ds, n), code = st.day.code;
   const kind = st.ist ? 'work' : code && !['G', 'H', 'D'].includes(code) ? 'off' : '';
   const level = st.ist ? Math.min(4, Math.max(1, Math.ceil(st.ist / 150))) : 0;
@@ -72,7 +73,7 @@ function openDayInfo(ds) {
 
 export function renderYear(view) {
   const y = nav.year, n = now(), s = store.state.settings;
-  const entries = Object.entries(store.state.days).filter(([d]) => d.startsWith(y));
+  const entries = Object.entries(store.state.days).filter(([d]) => d.startsWith(y) && employed(s, d));
   const count = code => entries.filter(([, v]) => v.code === code).length;
   const vac = vacationAccount(store.state, y);
   const used = vac.used;
@@ -105,7 +106,7 @@ export function renderYear(view) {
     <section class="card">
       ${cardHead(t('year.dayCounts'))}
       <table><tbody>
-        <tr><td>${t('year.present')}</td><td>${entries.filter(([, v]) => v.blocks.length).length}</td></tr>
+        <tr><td>${t('year.present')}</td><td>${entries.filter(([, v]) => v.blocks.length && !['H', 'D'].includes(v.code)).length}</td></tr>
         <tr><td>${codeLabel('H')}</td><td>${count('H')}</td></tr>
         <tr><td>${codeLabel('D')}</td><td>${count('D')}</td></tr>
         <tr><td>${t('year.vacation')}</td><td>${formatNumber(used)}</td></tr>

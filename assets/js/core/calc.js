@@ -16,6 +16,11 @@ export function periodAt(settings, ds) {
   return current;
 }
 
+// Work counts from the first schedule on (Settings → target hours): days before it belong to a former
+// employer and appear nowhere – no hours, no balance, no day counts.
+export const employed = (settings, ds) => periodAt(settings, ds) !== null;
+export const employedFrom = settings => periodsOf(settings)[0]?.from ?? null;
+
 export function contractMin(settings, ds) {
   const current = periodAt(settings, ds);
   return current ? current.min[(parseISO(ds).getDay() + 6) % 7] || 0 : 0;
@@ -125,16 +130,17 @@ export function dayStats(state, ds, now) {
   const live = !running ? null : ds === today ? nowMin : ds === yesterday ? nowMin + 1440 : null;
   const ist = istMin(s, day, live);
   const soll = sollMin(s, ds, day, ist);
-  const first = firstDay(state);
-  const started = first !== null && ds >= first;
+  const first = firstDay(state), inJob = employed(s, ds);
+  const started = first !== null && ds >= first && inJob;
   const counts = started && (ds < today || (ds === today && Boolean((day.blocks || []).length || day.code)));
-  return { ist, soll, diff: counts ? ist - soll : 0, counts, running, day };
+  return { ist, soll, diff: counts ? ist - soll : 0, counts, running, day, employed: inJob };
 }
 
 export function sumRange(state, fromStr, toStr, now) {
   let ist = 0, soll = 0, diff = 0;
   for (const ds of range(fromStr, toStr)) {
     const st = dayStats(state, ds, now);
+    if (!st.employed) continue;
     ist += st.ist;
     diff += st.diff;
     if (st.counts) soll += st.soll;
@@ -156,7 +162,8 @@ function finalTotal(state, first, until, now) {
 
 export function balance(state, toStr, now) {
   const carry = state.settings.carry || 0;
-  const first = firstDay(state);
+  const data = firstDay(state), from = employedFrom(state.settings);
+  const first = data && from && from > data ? from : data;
   if (!first || first > toStr) return carry;
   const final = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2));
   const until = toStr < final ? toStr : final;
@@ -167,7 +174,7 @@ export function balance(state, toStr, now) {
 
 export function vacationUsed(state, year) {
   let n = 0;
-  for (const [ds, day] of Object.entries(state.days)) if (ds.startsWith(year)) n += vacationValue(day.code);
+  for (const [ds, day] of Object.entries(state.days)) if (ds.startsWith(year) && employed(state.settings, ds)) n += vacationValue(day.code);
   return n;
 }
 
@@ -220,7 +227,7 @@ export function tagTotals(state, from, to, now, only = null) {
   let total = 0;
   for (const ds of range(from, to)) {
     const day = state.days[ds];
-    if (!day?.blocks.length) continue;
+    if (!day?.blocks.length || !employed(state.settings, ds)) continue;
     const live = ds === today ? nowMin : ds === yesterday ? nowMin + 1440 : null;
     const gross = grossMin(day, live);
     if (!gross) continue;

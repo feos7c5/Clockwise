@@ -77,6 +77,7 @@
 /* :where keeps this base rule weaker than the shades below (work, l1–l3, off). */
 .ym > div > :where(i, button) { display: block; min-width: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 3px; background: var(--fill); -webkit-appearance: none; appearance: none; cursor: pointer; }
 .ym i.pad { background: none; }
+.ym i.out { opacity: .35; cursor: default; }
 .ym .work { background: var(--accent); }
 .ym .l1 { opacity: .35; } .ym .l2 { opacity: .55; } .ym .l3 { opacity: .8; }
 .ym .off { background: var(--warn); opacity: .5; }

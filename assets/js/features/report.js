@@ -114,7 +114,7 @@ function yearCalendar(doc, y, top, n) {
     for (let d = 0; d < new Date(y, m + 1, 0).getDate(); d++) {
       const i = lead + d, st = dayStats(store.state, iso(addDays(first, d)), n), code = st.day.code;
       const off = !st.ist && code && !['G', 'H', 'D'].includes(code);
-      const [rgb, alpha] = st.ist ? [GREEN, [0.35, 0.55, 0.8, 1][Math.min(3, Math.ceil(st.ist / 150) - 1)]] : off ? [AMBER, 0.5] : [EMPTY, 1];
+      const [rgb, alpha] = !st.employed ? [EMPTY, 0.35] : st.ist ? [GREEN, [0.35, 0.55, 0.8, 1][Math.min(3, Math.ceil(st.ist / 150) - 1)]] : off ? [AMBER, 0.5] : [EMPTY, 1];
       doc.rect(x0 + (i % 7) * c, y0 + 6 + Math.floor(i / 7) * c, c - 1.2, c - 1.2, rgb, alpha);
     }
   }
